@@ -15,7 +15,7 @@
 
 1. Harness 使用 AGENT_SKILLS_ROOT 或用户数据目录 HeyBuddy/skills 创建 Loader，scan 扫描 */SKILL.md。
 2. metadata 使用 YAML safe loader，拒绝别名等非法输入；scan 验证唯一名称、说明和文件限制，建立 catalog。
-3. context 只返回名称与说明，不注入所有正文。
+3. context 只返回名称与说明，不注入所有正文。Harness 将目录作为稳定贡献器放在系统层之后、Core 和历史之前；仍要求有效 RunScope，受每项 32 KiB 与总窗口预算约束。
 4. 模型通过 skill_load(name) 读取正文与 hash；结果经过普通 Registry、Journal、下一轮上下文路径。
 5. skill_read_resource(name, path) 只读取同技能目录内的文本资源。真正行动仍要调用其他工具，经过权限、policy、预算和 Hook。
 

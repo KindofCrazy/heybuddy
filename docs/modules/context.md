@@ -19,7 +19,7 @@
 3. prepare 首次 _load 读摘要与有界完整 Run 页；_retrieve 每 Run 一次，使用原始用户文本，排除近期/当前 Run。Preflight 可能增加模型请求。
 4. 每次循环从 page + pending 重建工作消息，然后投影当前 Run。_injections 重新编译 Memory、角色、摘要、时间、通知和贡献器。
 5. _select_history 的可选额度取 optional_history_tokens、输入上限三分之一、触发水位剩余三者最小值。按 Run/call_id 去重；语义 Memory 按路径/section_hash 去重。只有覆盖的 Memory 真正装入后，才省略相同 Thread 状态。
-6. _assemble 按 system/注入数据→可选证据→近期页→当前 Run 拼接，计入工具定义估算，必要时压缩后重建。
+6. _assemble 按 system→稳定贡献器（Skills 目录）→Core→摘要→近期页→动态数据→可选证据→当前 Run 拼接，计入工具定义估算，必要时压缩后重建。动态数据包括时间、外发接续、Planning/Execution/Thread 贡献器和角色补充资料；稳定和动态贡献器均受每项 32 KiB 上限约束。
 7. record 先写 History 再拷贝到 pending；commit 保存终态后清空 pending；abort 标中断/取消并清理。
 
 精确注入顺序见[消息主线](../architecture.md)。for_request 只编译注入，不代替 prepare 的分页、检索、预算；build 也是简化接口，不是生产完整准备路径。
@@ -37,6 +37,8 @@
 ## 异常与边界
 
 Memory 每轮刷新，检索通常每 Run 一次。参考数据以低信任 user JSON 注入，不写进 Journal。每项贡献器上限 32 KiB，全请求还要过窗口预算。检索异常可降级，Core/Journal/预算异常停止。history 属性是有界工作页，不是全量审计 API。completed/failed 可重放，其他状态仅保留审计。
+
+动态资料位于完整近期历史之后、整个当前 Run 之前，避免时间和任务变化提前截断历史可复用的前缀；检索得到的完整旧 Run 也不拆开。Memory、时间和任务仍每轮刷新，没有冻结旧状态。压缩、更换 Thread、Memory 更新和工具定义变化仍可能改变前缀，不保证服务端命中。`for_request(build(text))` 使用相同排列，完整原 Journal 不变。`tests/test_cache_context.py` 验证动态变化前的历史保持一致、工具与 Provider 数据完整重放、检索每 Run 一次及双位置容量校验。
 
 ## 阅读与验证
 

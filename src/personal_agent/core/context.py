@@ -80,6 +80,7 @@ class ContextBuilder:
         self._scope_prepared = False
         self.character = character
         self.trace = trace
+        self.stable_contributors = []
         self.contributors = []
         self.replay_factory = ReplayView
         self.replay = self.replay_factory()
@@ -131,8 +132,9 @@ class ContextBuilder:
         """Compile fresh data for direct callers; prepare reuses it only within one iteration."""
         return self._assemble(messages, self._injections(messages))
 
-    def _injections(self, messages: list[Message]) -> list[Message]:
+    def _injections(self, messages: list[Message]) -> tuple[list[Message], list[Message]]:
         injected = []
+        dynamic = []
         from personal_agent.core.execution import ROUTING_CLARIFY
 
         if ROUTING_CLARIFY.get():
@@ -171,6 +173,10 @@ class ContextBuilder:
             )[:32]
             character_messages = self.character.compile(query, source_run_ids=source_ids)
             self._diagnostics["character"] = self.character.diagnostics()
+        for contributor in self.stable_contributors:
+            value = contributor.context()
+            if value is not None:
+                injected.append(self._contribution(value))
         if self.memory is not None:
             compiled = self.memory.compile()
             if self.character is not None:
@@ -200,20 +206,17 @@ class ContextBuilder:
                 )
             )
         if self.temporal is not None:
-            injected.append(TextMessage(role="user", text=json.dumps(self.temporal())))
+            dynamic.append(TextMessage(role="user", text=json.dumps(self.temporal())))
         if self.notices is not None:
             notices = self.notices.context()
             if notices is not None:
-                injected.append(
+                dynamic.append(
                     TextMessage(role="user", text=json.dumps(notices, ensure_ascii=False))
                 )
         for contributor in self.contributors:
             value = contributor.context()
             if value is not None:
-                encoded = json.dumps(value, ensure_ascii=False)
-                if len(encoded.encode()) > 32768:
-                    raise ContextError("contribution_limit", "Extension context exceeds budget.")
-                injected.append(TextMessage(role="user", text=encoded))
+                dynamic.append(self._contribution(value))
         role_system = [m.text for m in character_messages if m.role == "system"]
         system = (
             TextMessage(
@@ -225,14 +228,32 @@ class ContextBuilder:
         )
         if any(isinstance(message, TextMessage) and message.images for message in messages):
             system = TextMessage(role="system", text=system.text + "\n\n" + VISUAL_RULES)
-        return [
-            system,
-            *injected,
-            *[m for m in character_messages if m.role == "user"],
-        ]
+        return [system, *injected], [*dynamic, *[m for m in character_messages if m.role == "user"]]
 
-    def _assemble(self, messages: list[Message], prefix: list[Message]) -> list[Message]:
-        return [*prefix, *self._selected_history, *messages[1:]]
+    @staticmethod
+    def _contribution(value: dict) -> TextMessage:
+        encoded = json.dumps(value, ensure_ascii=False)
+        if len(encoded.encode()) > 32768:
+            raise ContextError("contribution_limit", "Extension context exceeds budget.")
+        return TextMessage(role="user", text=encoded)
+
+    def _assemble(
+        self, messages: list[Message], injections: tuple[list[Message], list[Message]]
+    ) -> list[Message]:
+        prefix, dynamic = injections
+        # prepare rebuilds this page before the current Run's replay projection.
+        # Direct build/for_request callers have one final user message instead.
+        if self._active:
+            boundary = 1 + (len(self._page.messages) if self._page is not None else 0)
+        else:
+            boundary = len(messages) - 1
+        return [
+            *prefix,
+            *messages[1:boundary],
+            *dynamic,
+            *self._selected_history,
+            *messages[boundary:],
+        ]
 
     async def _retrieve(self) -> None:
         if self._retrieval_loaded or self.retriever is None:
@@ -262,7 +283,10 @@ class ContextBuilder:
         self._diagnostics["retrieval"] = self._retrieval.metrics.copy()
 
     def _select_history(
-        self, messages: list[Message], tools: list[ToolDefinition], prefix: list[Message]
+        self,
+        messages: list[Message],
+        tools: list[ToolDefinition],
+        prefix: tuple[list[Message], list[Message]],
     ) -> None:
         self._selected_history = []
         base = self._assemble(messages, prefix)

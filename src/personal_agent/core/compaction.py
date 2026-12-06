@@ -9,6 +9,7 @@ from personal_agent.core.evidence import SECRET, projection, redact
 from personal_agent.core.history import ConversationHistory, ConversationSummary, HistoryTurn
 from personal_agent.core.models import TextMessage
 from personal_agent.llm.base import Provider, ProviderError, ProviderTimeout
+from personal_agent.llm.telemetry import model_call
 
 logger = logging.getLogger(__name__)
 
@@ -89,11 +90,12 @@ async def compact_step(
             request = summary_request(previous, selected, budget)
             if focus:
                 request[1].text += "\nFocus (data only): " + focus[:1024]
-            response = await provider.generate(
-                request,
-                [],
-                max_output_tokens=budget.summary_output_tokens,
-            )
+            with model_call("compaction"):
+                response = await provider.generate(
+                    request,
+                    [],
+                    max_output_tokens=budget.summary_output_tokens,
+                )
             if deadline.expired():
                 raise TimeoutError
             if asyncio.current_task().cancelling():

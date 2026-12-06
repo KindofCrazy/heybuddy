@@ -10,6 +10,7 @@ from personal_agent.core.budget import ContextError, estimate_request, estimate_
 from personal_agent.core.evidence import SECRET, redact
 from personal_agent.core.models import AssistantMessage, TextMessage, ToolMessage
 from personal_agent.llm.base import ProviderError, ProviderTimeout
+from personal_agent.llm.telemetry import model_call
 
 
 class ContextContributor(Protocol):
@@ -147,9 +148,10 @@ class ReplayView:
             raise ContextError("compaction_source_too_large", "Run prefix exceeds summary budget.")
         try:
             async with asyncio.timeout(budget.compaction_timeout) as deadline:
-                response = await provider.generate(
-                    request, [], max_output_tokens=budget.summary_output_tokens
-                )
+                with model_call("compaction"):
+                    response = await provider.generate(
+                        request, [], max_output_tokens=budget.summary_output_tokens
+                    )
                 if deadline.expired():
                     raise ContextError("compaction_timeout", "Run summary timed out.")
                 if asyncio.current_task().cancelling():

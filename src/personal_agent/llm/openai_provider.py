@@ -1,6 +1,9 @@
 """Responses API mapping is entirely contained in this adapter."""
 
+import asyncio
 import base64
+import json
+from time import perf_counter
 from typing import cast
 
 from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI
@@ -20,6 +23,7 @@ from personal_agent.core.models import (
     ToolMessage,
 )
 from personal_agent.llm.base import ProviderError, ProviderTimeout, ReasoningEffort
+from personal_agent.llm.telemetry import CALL_KIND, PrefixTelemetry, logger
 
 
 class OpenAIProvider:
@@ -35,6 +39,7 @@ class OpenAIProvider:
         self.model = model
         self.images = images
         self.json_mode = json_mode
+        self._telemetry = PrefixTelemetry()
 
     @staticmethod
     def safe_compaction(messages) -> bool:
@@ -108,6 +113,69 @@ class OpenAIProvider:
         max_output_tokens: int | None = None,
         reasoning_effort: ReasoningEffort | None = None,
     ) -> ModelResponse:
+        metrics = {
+            "call_kind": CALL_KIND.get(),
+            **self._telemetry.compare(
+                messages,
+                tools,
+                {
+                    "model": self.model,
+                    "max_output_tokens": max_output_tokens,
+                    "reasoning_effort": reasoning_effort,
+                    "json_mode": self.json_mode,
+                },
+            ),
+        }
+        started = perf_counter()
+        usage = None
+        state = "runtime_error"
+        try:
+            response = await self._generate(
+                messages,
+                tools,
+                max_output_tokens=max_output_tokens,
+                reasoning_effort=reasoning_effort,
+            )
+            usage = response.usage
+            state = "responded"
+            return response
+        except asyncio.CancelledError:
+            state = "cancelled"
+            raise
+        except ProviderError as error:
+            state = "timeout" if isinstance(error, ProviderTimeout) else "provider_error"
+            usage = error.diagnostics.usage if error.diagnostics else None
+            raise
+        finally:
+            logger.info(
+                "provider_request %s",
+                json.dumps(
+                    {
+                        **metrics,
+                        "state": state,
+                        "elapsed_ms": int((perf_counter() - started) * 1000),
+                        "input_tokens": usage.input_tokens if usage else None,
+                        "output_tokens": usage.output_tokens if usage else None,
+                        "cached_input_tokens": usage.cached_input_tokens if usage else None,
+                        "cached_input_ratio": (
+                            usage.cached_input_tokens / usage.input_tokens
+                            if usage
+                            and usage.cached_input_tokens is not None
+                            and usage.input_tokens
+                            else None
+                        ),
+                    }
+                ),
+            )
+
+    async def _generate(
+        self,
+        messages: list[Message],
+        tools: list[ToolDefinition],
+        *,
+        max_output_tokens: int | None = None,
+        reasoning_effort: ReasoningEffort | None = None,
+    ) -> ModelResponse:
         definitions = [
             {
                 "type": "function",
@@ -158,6 +226,11 @@ class OpenAIProvider:
                 TokenUsage(
                     input_tokens=response.usage.input_tokens,
                     output_tokens=response.usage.output_tokens,
+                    cached_input_tokens=getattr(
+                        getattr(response.usage, "input_tokens_details", None),
+                        "cached_tokens",
+                        None,
+                    ),
                     reasoning_tokens=getattr(
                         getattr(response.usage, "output_tokens_details", None),
                         "reasoning_tokens",

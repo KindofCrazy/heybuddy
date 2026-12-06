@@ -57,6 +57,8 @@ V0.6 新增普通内部 TokenUsage(input_tokens, output_tokens)，ModelResponse.
 
 V0.7.1 的 TokenUsage 新增可选非负 reasoning_tokens；总 output_tokens 仍包括推理，不能把两者相加。ProviderDiagnostics 仅含固定状态/停止原因枚举与数值 usage，经 ProviderError/ReflectionError 跨层传递，不包含 SDK 对象、响应正文或推理文本。Context 诊断省略未提供的 reasoning_tokens，保留估算与服务端计量的区分。测试见 tests/test_provider.py、tests/test_compaction.py。
 
+`TokenUsage.cached_input_tokens` 为可选非负缓存输入计数，不能超过 input_tokens；None 表示未知，0 表示已知未命中。它是完整输入的子集，不额外相加，也不减少上下文预算。Adapter 的正常返回、未完成诊断、Context 用量展示及原主请求响应快照通过同一内部模型传递，旧 JSON 缺失字段时正常读取。调用和验证见 [Provider 缓存诊断](provider.md#缓存用量与请求诊断)。
+
 
 ## P5 扩展
 

@@ -8,6 +8,7 @@ from pydantic import Field
 
 from personal_agent.core.models import Model, TextMessage
 from personal_agent.llm.base import ProviderError
+from personal_agent.llm.telemetry import model_call
 from personal_agent.retrieval import keywords
 
 CHANGE = re.compile(r"换个话题|另一个问题|另外|对了|新话题|\b(?:new topic|by the way)\b", re.I)
@@ -149,8 +150,9 @@ class ThreadRouter:
             ]
             self.metrics["extra_requests"] = 1
             try:
-                async with asyncio.timeout(10):
-                    response = await provider.generate(request, [], max_output_tokens=1024)
+                with model_call("routing"):
+                    async with asyncio.timeout(10):
+                        response = await provider.generate(request, [], max_output_tokens=1024)
                 if response.tool_calls or len(response.text.encode()) > 4096:
                     raise ValueError
                 choice = RouteChoice.model_validate_json(response.text)

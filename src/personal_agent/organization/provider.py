@@ -9,6 +9,7 @@ from personal_agent.core.budget import ContextBudget, estimate_request
 from personal_agent.core.evidence import SECRET
 from personal_agent.core.models import Model, TextMessage
 from personal_agent.llm.base import Provider, ProviderError, ProviderTimeout, ReasoningEffort
+from personal_agent.llm.telemetry import model_call
 from personal_agent.organization.models import OrganizationError, OrganizationPolicy
 
 
@@ -53,16 +54,17 @@ class OrganizerModel:
         self.metrics["requests"] = 1
         try:
             async with asyncio.timeout(self.policy.timeout_seconds) as deadline:
-                response = await self.provider.generate(
-                    request,
-                    [],
-                    max_output_tokens=self.policy.output_tokens,
-                    **(
-                        {"reasoning_effort": reasoning_effort}
-                        if reasoning_effort is not None
-                        else {}
-                    ),
-                )
+                with model_call("organizer"):
+                    response = await self.provider.generate(
+                        request,
+                        [],
+                        max_output_tokens=self.policy.output_tokens,
+                        **(
+                            {"reasoning_effort": reasoning_effort}
+                            if reasoning_effort is not None
+                            else {}
+                        ),
+                    )
                 # A provider may swallow cooperative cancellation. Do not publish
                 # that late suggestion after foreground preemption or a deadline.
                 if deadline.expired():

@@ -290,7 +290,12 @@ async def test_incomplete_response_diagnostics_are_safe_and_not_retried(reason, 
     assert diagnostic.model_dump() == {
         "status": "incomplete",
         "incomplete_reason": expected,
-        "usage": {"input_tokens": 2176, "output_tokens": 4096, "reasoning_tokens": 3800},
+        "usage": {
+            "input_tokens": 2176,
+            "output_tokens": 4096,
+            "reasoning_tokens": 3800,
+            "cached_input_tokens": 0,
+        },
     }
     assert "private" not in str(error.value) and "private" not in diagnostic.model_dump_json()
     assert len(calls) == 1

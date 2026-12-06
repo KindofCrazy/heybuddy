@@ -41,7 +41,9 @@ async def test_each_actual_request_keeps_time_specific_prompt_and_tools_after_me
     provider = FakeProvider(
         ModelResponse(
             tool_calls=[add_call("trace-add")],
-            usage=TokenUsage(input_tokens=123, output_tokens=30, reasoning_tokens=10),
+            usage=TokenUsage(
+                input_tokens=123, output_tokens=30, reasoning_tokens=10, cached_input_tokens=80
+            ),
             provider_data={"opaque": [{"reasoning": "must-not-be-copied"}]},
         ),
         ModelResponse(text="5", usage=TokenUsage(input_tokens=160, output_tokens=2)),
@@ -68,6 +70,7 @@ async def test_each_actual_request_keeps_time_specific_prompt_and_tools_after_me
     assert (await payload(client, rid, 2))["messages"][-1]["result"]["call_id"] == "trace-add"
     assert (await payload(client, rid, 2))["tools"] == []
     saved_response = await payload(client, rid, 1, "response")
+    assert saved_response["usage"]["cached_input_tokens"] == 80
     assert "provider_data" not in saved_response
     assert "must-not-be-copied" not in json.dumps(saved_response)
     assert store._connection.total_changes == before

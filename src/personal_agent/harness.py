@@ -200,8 +200,9 @@ class HarnessRuntime:
             def context(self):
                 return self.contributor.context() if CURRENT_SCOPE.get() else None
 
+        self.agent.context.stable_contributors = [ScopedContributor(self.skills)]
         self.agent.context.contributors = [
-            ScopedContributor(item) for item in (self.planning, self.skills, self.execution)
+            ScopedContributor(item) for item in (self.planning, self.execution)
         ]
 
         def on_begin(run_id):

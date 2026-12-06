@@ -9,6 +9,7 @@ from personal_agent.core.budget import ContextBudget, estimate_request
 from personal_agent.core.evidence import SECRET
 from personal_agent.core.models import Model, TextMessage, TokenUsage
 from personal_agent.llm.base import Provider, ProviderError
+from personal_agent.llm.telemetry import CallKind, model_call
 from personal_agent.organization.models import OrganizationError
 from personal_agent.reflection.models import (
     Extraction,
@@ -32,8 +33,16 @@ def structured_request(kind: type[Model], prompt: str, data: dict) -> list[TextM
 
 
 class ReflectionModel:
-    def __init__(self, provider: Provider, budget: ContextBudget, policy: ReflectionPolicy) -> None:
+    def __init__(
+        self,
+        provider: Provider,
+        budget: ContextBudget,
+        policy: ReflectionPolicy,
+        *,
+        call_kind: CallKind = "reflection",
+    ) -> None:
         self.provider = provider
+        self.call_kind = call_kind
         self.policy = policy
         self.input_limit = min(
             policy.input_tokens, budget.context_window - policy.output_tokens - budget.safety_margin
@@ -66,9 +75,10 @@ class ReflectionModel:
         try:
             self.metrics["requests"] += 1
             async with asyncio.timeout(self.policy.timeout_seconds) as deadline:
-                response = await self.provider.generate(
-                    request, [], max_output_tokens=self.policy.output_tokens
-                )
+                with model_call(self.call_kind):
+                    response = await self.provider.generate(
+                        request, [], max_output_tokens=self.policy.output_tokens
+                    )
                 if deadline.expired():
                     raise TimeoutError
                 if asyncio.current_task().cancelling():

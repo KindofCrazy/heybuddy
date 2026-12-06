@@ -82,10 +82,11 @@ Harness 开启时进入 `HarnessRuntime.run()`，关闭时直接调用 `Agent.ru
 
 ```text
 system：程序规则 + 可选角色系统内容 + 可选视觉规则
-user JSON：Core → Conversation Summary → 时间 → 外发接续 → Contributors
-user：角色编译出的其他参考数据（如有）
-可选检索结果及来源标记
+user JSON：Skills 目录 → Core → Thread/Conversation 工作摘要
 近期完整历史 Run
+user JSON：时间 → 外发接续 → Planning/Execution/Thread Contributors
+user：角色编译出的其他参考数据（如有）
+可选检索结果及来源标记（包含完整历史 Run 时保持配对）
 当前 Run 原请求 + assistant/tool 交互的派生投影
 ```
 

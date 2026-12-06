@@ -70,6 +70,13 @@ class TokenUsage(Model):
     input_tokens: int = Field(ge=0)
     output_tokens: int = Field(ge=0)
     reasoning_tokens: int | None = Field(default=None, ge=0)
+    cached_input_tokens: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def cached_input_within_total(self):
+        if self.cached_input_tokens is not None and self.cached_input_tokens > self.input_tokens:
+            raise ValueError("Cached input cannot exceed total input tokens")
+        return self
 
 
 class ProviderDiagnostics(Model):

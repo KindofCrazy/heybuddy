@@ -96,6 +96,7 @@ uv run personal-agent
 | 安装、配置和日常使用 | [入门指南](docs/getting-started.md)、[配置](docs/modules/config.md)、[参数对标](docs/parameter-benchmark.md)、[CLI](docs/modules/sessions-cli.md) |
 | 一条请求如何执行 | [机制流程](docs/mechanisms.md)、[架构](docs/architecture.md)、[Agent](docs/modules/agent.md)、[Harness](docs/modules/harness.md) |
 | 会话、检索和上下文 | [Thread 路由](docs/modules/thread-routing.md)、[Context](docs/modules/context.md)、[Compaction](docs/modules/compaction.md)、[检索](docs/modules/retrieval.md) |
+| 模型调用、缓存和请求审计 | [Provider](docs/modules/provider.md#缓存用量与请求诊断)、[模型](docs/modules/models.md)、[Tracing](docs/modules/tracing.md) |
 | 工具和任务扩展 | [Tools](docs/modules/tools.md)、[Hooks](docs/modules/hooks.md)、[Skills](docs/modules/skills.md)、[MCP](docs/modules/skills-mcp.md)、[Planning](docs/modules/planning.md) |
 | 长期记忆和维护 | [Memory](docs/modules/memory.md)、[Learning](docs/modules/learning.md)、[Reflection](docs/modules/reflection.md)、[Proactive](docs/modules/proactive.md) |
 | 存储、执行和恢复 | [Storage](docs/modules/storage.md)、[Execution](docs/modules/execution.md)、[Workflow](docs/modules/workflows.md) |

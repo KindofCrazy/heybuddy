@@ -153,6 +153,7 @@ class MemoryLearningService:
             reflection.provider,
             reflection.context_budget,
             self.policy,
+            call_kind="learning",
         )
         self._lock = asyncio.Lock()
         if self.policy.enabled and initialize:

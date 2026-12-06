@@ -29,6 +29,8 @@
 
 保存的是实际传给通用 Provider 接口的输入投影；完整供应商 wire、opaque reasoning replay 未包含，不能当作原始 HTTP 包。HTTP 展示仍受脱敏及深度限制，审计与主数据库同为私人明文，沿用现有 Git 忽略策略，不提交合成以外的用户数据。
 
+主请求 response_json 的 usage 还保留可选 cached_input_tokens，旧快照缺失表示未知；分页 token 列保持原 schema，未新增缓存列。跨调用类型的缓存、耗时和首个变化块 hash 走 Adapter 的安全 INFO 日志，覆盖主请求审计之外的维护请求，不把维护结果混入 model_rounds。字段、分类和边界见 [Provider](provider.md#缓存用量与请求诊断)。
+
 ## 阅读与验证
 
 离线最小示例运行 `uv run pytest tests/test_model_rounds.py -q`。测试通过 SessionManager、Agent、FakeProvider 和原生工具执行一次两轮加法，逐轮比较快照与 FakeProvider 实际收到的内部消息/工具定义，并验证末轮工具为空、tool call_id、token 用量、正文分页、失败/取消、写库失败阻止请求、跨 Agent 隔离、超限和 schema 13→14 原子迁移。页面入口为运行详情的“模型轮次”，支持完整宽度、刷新、返回与中英文切换，无真实模型调用。

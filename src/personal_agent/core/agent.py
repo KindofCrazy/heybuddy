@@ -28,6 +28,7 @@ from personal_agent.core.models import (
     ToolResult,
 )
 from personal_agent.llm.base import Provider, ProviderError, ProviderTimeout
+from personal_agent.llm.telemetry import model_call
 from personal_agent.tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
@@ -405,8 +406,9 @@ class Agent:
                 )
 
         try:
-            async with asyncio.timeout(self.request_timeout_seconds):
-                response = await self.provider.generate(request, definitions, **options)
+            with model_call("main"):
+                async with asyncio.timeout(self.request_timeout_seconds):
+                    response = await self.provider.generate(request, definitions, **options)
         except asyncio.CancelledError:
             try:
                 complete("cancelled")

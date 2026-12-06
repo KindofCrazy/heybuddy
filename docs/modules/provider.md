@@ -47,6 +47,18 @@ TokenUsage.reasoning_tokens 可为空，兼容端点缺失 output_tokens_details
 
 真实评测必须显式 --live，只有固定合成数据，保存正常响应 trace 不导出原始推理；pytest 仍 Fake/MockTransport 无 API。匿名汇总的价格由显式 input/output 参数估算，不是账单。入口、失败与预算见 [Evaluation](evaluation.md)。
 
+## 缓存用量与请求诊断
+
+`OpenAIProvider.generate()` 包装实际适配请求 `_generate()`，将 Responses `usage.input_tokens_details.cached_tokens` 映射为 `TokenUsage.cached_input_tokens`。缺失或 null 表示未知，0 表示服务明确报告未命中；计数必须非负且不大于总输入。未完成响应也通过原 ProviderDiagnostics 保留这项数值，不执行或重试其工具。主 Agent 的原响应审计 JSON 自动包含该字段，无需 schema 迁移；既有 token 列和预算仍按完整输入计数，不把缓存 token 从窗口或额度中扣除。
+
+`llm/telemetry.py::model_call()` 用 ContextVar 为主回答、路由、Learning、Reflection、Organizer 和两种 Compaction 标记调用类型，退出、失败与取消时恢复；未标记入口为 other。OrganizerModel 的调用者（Episode/Thread、角色维护、Proactive 等）归 organizer，Curator 复用 Learner 模型，归 learning。不在这些类别间合并解释命中率。
+
+每次实际 Adapter 调用结束时，`personal_agent.llm.telemetry` 的 INFO 日志输出一条 `provider_request` JSON，含调用类别、固定结果状态、耗时、输入/输出/缓存输入 token 和缓存输入比例；未知计数和比例保留 null。以某类别汇总时，对已知用量使用 `sum(cached_input_tokens) / sum(input_tokens)`，另列未知请求数，不平均各请求比例。该日志不会为 Fake Provider 伪造缓存计量。
+
+`PrefixTelemetry.compare()` 对请求设置、工具定义及每条完整内部消息（含必要 Provider 数据和图片引用）生成 SHA-256。每个 Adapter 最多保留 64 组最近请求 hash，按调用类别、Agent/Conversation/source/Thread 隔离。相邻尝试发生变化时只记录最早变化块的固定类别、索引和前后 hash；未比较过、完全一致分别标记 first_request/identical。不输出消息、参数、工具结果、模型名、私人标识或异常正文。JSON kind 只用于白名单诊断标签，不授予权限。
+
+这是本地内部输入的差异提示，不是服务端 tokenizer、wire 前缀长度或命中证明；上一请求可能失败，缓存也可能过期或未持久化。实际命中只依据服务返回的用量。最小离线验证为 `uv run pytest tests/test_cache_telemetry.py tests/test_provider.py`，覆盖缺失/零/非法计数、未完成返回、日志隐私、分类恢复和有界来源隔离。
+
 ## 图片输入
 
 `OpenAIProvider` 可接收 `ImageReader`。`_input()` 对携带 images 的 user 消息生成 input_text/input_image 内容块，先按 Host 全请求上限检查引用，再读取并校验 Agent 隔离的图片，在 wire 请求中编码为 JPEG data URL；纯文本格式不变。数据缺失/损坏或超限停止请求，不自动外网补图。`runtime.open_chat()` 装配原 SQLite 的读取器；工具/Provider 数据重放继续复用原路径。结构、预算、失败和测试见[图片输入](images.md)。

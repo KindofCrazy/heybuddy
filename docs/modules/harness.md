@@ -35,6 +35,7 @@ Hook 默认单次 1 秒、单事件累计 2 秒；只有 PreToolUse 可阻断。
 
 - 文件副作用和 SQLite 无共同事务。工具成功而保存失败时保留 storage_error/不明确状态，不回滚文件、不自动重做。
 - ContextContributor 每项最多 32 KiB，仍计入 ContextBuilder 的总预算。超限明确停止，不静默删掉任务状态。
+- bind_context 将 ScopedContributor(Skills) 放入 stable_contributors，在 Core 和历史之前注入目录；Planning、Execution 与 RoutingContext 留在动态 contributors，在近期完整历史之后、整个当前 Run 之前注入。两类继续要求可信 CURRENT_SCOPE，目录位置不扩大权限。参见 [Context](context.md)。
 - 新增 RunResult 的 goal_unverified、budget_exhausted 仍映射到数据库 failed。任务状态不混入 Run 生命周期。
 - 关闭 `AGENT_HARNESS_ENABLED` 停止注册新能力，不删除状态、不降级数据库。旧二进制不保证兼容 schema 23。源码发行包使用显式目录清单，排除本地运行目录、缓存及历史工作副本。
 - `dashboard.app` 的 `/api/harness` 只读返回当前 Agent 最近 50 项状态元数据，不产生模型请求、不确认通知、不修改记录。
