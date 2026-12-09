@@ -20,6 +20,7 @@ HeyBuddy 用 Python 和 asyncio 自行实现 Agent Harness，把模型调用、�
 | --- | --- |
 | 可控执行 | 手写异步循环、生命周期 Hooks、来源隔离、共享执行预算和明确停止状态 |
 | 长期记忆 | Markdown Core / Deferred Memory、历史证据检索、后台 Learning 与手动审批 Reflection |
+| 多模态资料归档 | 独立本地 CLI，支持文件级检索、带来源的问答、事件图谱和时间线 |
 | 会话与上下文 | Thread 逻辑会话、有限历史读取、多层上下文压缩、完整原始 Journal |
 | 工具与扩展 | 注册与授权校验、只读 Skills、MCP Client、受控工作文件和白名单命令 |
 | 任务与工作流 | Todo / Task / Goal、深度一只读子执行、后台作业、注册式 Workflow 与显式恢复 |
@@ -99,6 +100,7 @@ uv run personal-agent
 | 模型调用、缓存和请求审计 | [Provider](docs/modules/provider.md#缓存用量与请求诊断)、[模型](docs/modules/models.md)、[Tracing](docs/modules/tracing.md) |
 | 工具和任务扩展 | [Tools](docs/modules/tools.md)、[Hooks](docs/modules/hooks.md)、[Skills](docs/modules/skills.md)、[MCP](docs/modules/skills-mcp.md)、[Planning](docs/modules/planning.md) |
 | 长期记忆和维护 | [Memory](docs/modules/memory.md)、[Learning](docs/modules/learning.md)、[Reflection](docs/modules/reflection.md)、[Proactive](docs/modules/proactive.md) |
+| 多模态资料整理与检索 | [Archive](docs/modules/archive.md) |
 | 存储、执行和恢复 | [Storage](docs/modules/storage.md)、[Execution](docs/modules/execution.md)、[Workflow](docs/modules/workflows.md) |
 | 连续场景评测 | [Sequence Benchmark](docs/modules/sequence-evaluation.md)、[360 案例与长序列](evals/heybuddy_bench/v1_0/README.md)、[原短序列](evals/heybuddy_bench/sequence_v1/README.md) |
 | 全部模块与历史资料 | [完整模块索引](docs/README.md)、[历史归档](docs/archive/README.md) |

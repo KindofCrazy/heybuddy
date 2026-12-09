@@ -23,6 +23,10 @@ dependencies = [
 
 [project.scripts]
 personal-agent = "personal_agent.main:main"
+heybuddy-archive = "personal_agent.archive.cli:main"
+
+[project.optional-dependencies]
+archive = ["pypdf>=6.10,<8"]
 
 [project.urls]
 Homepage = "https://github.com/KindofCrazy/heybuddy"
