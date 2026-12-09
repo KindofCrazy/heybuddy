@@ -11,17 +11,29 @@ from pydantic import Field
 from personal_agent.core.models import Model
 
 MediaKind = Literal["document", "image", "audio", "video"]
-SourceKind = Literal["pdf_text", "visual_description", "transcript", "user_caption"]
+SourceKind = Literal[
+    "pdf_text", "document_text", "ocr_text", "visual_description", "transcript", "user_caption"
+]
 RelationKind = Literal["records", "at", "topic", "planned_for", "occurred_on", "dated"]
 
 FORMATS: dict[str, MediaKind] = {
     ".pdf": "document",
+    ".docx": "document",
+    ".md": "document",
+    ".txt": "document",
     ".jpg": "image",
     ".jpeg": "image",
     ".png": "image",
+    ".webp": "image",
     ".wav": "audio",
     ".mp3": "audio",
+    ".m4a": "audio",
+    ".flac": "audio",
+    ".ogg": "audio",
     ".mp4": "video",
+    ".mov": "video",
+    ".mkv": "video",
+    ".webm": "video",
 }
 MAX_FILE_BYTES = 64 * 1024 * 1024
 MAX_SEGMENTS = 256
@@ -73,6 +85,8 @@ class Segment:
             if self.end_ms is not None:
                 return f"{start}–{clock(self.end_ms)}"
             return f"采样帧 {start}"
+        if self.source == "document_text":
+            return "文档正文"
         return "整张图片"
 
 
@@ -109,6 +123,10 @@ class Relations(Model):
 
 class Description(Model):
     description: str = Field(min_length=1, max_length=MAX_SEGMENT_CHARS)
+
+
+class OCRText(Model):
+    text: str = Field(max_length=6000)
 
 
 class Statement(Model):

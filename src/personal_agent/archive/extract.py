@@ -6,19 +6,40 @@ import json
 import math
 import shutil
 import subprocess
+import xml.etree.ElementTree as ET
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
+from zipfile import BadZipFile, ZipFile
 
 from PIL import ExifTags, Image
 
 from personal_agent.archive.cognition import ArchiveModel
-from personal_agent.archive.models import MAX_SEGMENT_CHARS, MAX_SEGMENTS, ArchiveError, Segment
+from personal_agent.archive.models import (
+    FORMATS,
+    MAX_SEGMENT_CHARS,
+    MAX_SEGMENTS,
+    ArchiveError,
+    Segment,
+)
 
 MAX_PAGES = 80
+MAX_OCR_PAGES = 8
+MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
 MAX_DURATION = 180.0
-_MEDIA_FORMATS = {".mp3": "mp3", ".wav": "wav", ".mp4": "mov"}
+_MEDIA_FORMATS = {
+    ".mp3": "mp3",
+    ".wav": "wav",
+    ".m4a": "mov",
+    ".flac": "flac",
+    ".ogg": "ogg",
+    ".mp4": "mov",
+    ".mov": "mov",
+    ".mkv": "matroska",
+    ".webm": "matroska",
+}
+_WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
 
 def _chunks(text: str) -> Iterator[str]:
@@ -34,7 +55,7 @@ def _chunks(text: str) -> Iterator[str]:
         yield text
 
 
-def pdf_segments(raw: bytes) -> list[Segment]:
+def pdf_segments(raw: bytes) -> tuple[list[Segment], list[int]]:
     try:
         from pypdf import PdfReader, __version__
     except ImportError:
@@ -47,18 +68,50 @@ def pdf_segments(raw: bytes) -> list[Segment]:
             if len(reader.pages) > MAX_PAGES:
                 raise ArchiveError("pdf_page_limit")
             extracted = []
+            empty_pages = []
             for page, data in enumerate(reader.pages, 1):
-                for chunk in _chunks(data.extract_text() or ""):
+                chunks = list(_chunks(data.extract_text() or ""))
+                if not chunks:
+                    empty_pages.append(page)
+                for chunk in chunks:
                     extracted.append(Segment("pdf_text", chunk, f"pypdf/{__version__}", page=page))
                     if len(extracted) > MAX_SEGMENTS:
                         raise ArchiveError("segment_limit")
-            if not extracted:
-                raise ArchiveError("pdf_has_no_text_layer")
-            return extracted
+            return extracted, empty_pages
     except ArchiveError:
         raise
     except Exception:
         raise ArchiveError("invalid_pdf") from None
+
+
+def document_segments(path: Path) -> list[Segment]:
+    try:
+        if path.suffix == ".docx":
+            with ZipFile(path) as document:
+                info = document.getinfo("word/document.xml")
+                if info.file_size > MAX_DOCUMENT_BYTES:
+                    raise ArchiveError("document_size_limit")
+                root = ET.fromstring(document.read(info))
+            text = "\n".join(
+                "".join(node.text or "" for node in paragraph.iter(_WORD_NS + "t"))
+                for paragraph in root.iter(_WORD_NS + "p")
+            )
+        else:
+            with path.open("rb") as stream:
+                raw = stream.read(MAX_DOCUMENT_BYTES + 1)
+            if len(raw) > MAX_DOCUMENT_BYTES:
+                raise ArchiveError("document_size_limit")
+            text = raw.decode("utf-8-sig")
+    except (OSError, KeyError, BadZipFile, ET.ParseError, UnicodeDecodeError, RuntimeError):
+        raise ArchiveError("invalid_document") from None
+    result = []
+    for chunk in _chunks(text):
+        result.append(Segment("document_text", chunk, path.suffix.lstrip(".")))
+        if len(result) > MAX_SEGMENTS:
+            raise ArchiveError("segment_limit")
+    if not result:
+        raise ArchiveError("document_has_no_text")
+    return result
 
 
 async def _command(name: str, *args: str, max_seconds: int = 30) -> bytes:
@@ -89,6 +142,42 @@ async def _command(name: str, *args: str, max_seconds: int = 30) -> bytes:
     if child.returncode != 0:
         raise ArchiveError(f"media_tool_failed:{name}")
     return output
+
+
+async def extract_pdf(path: Path, model: ArchiveModel | None) -> list[Segment]:
+    raw = await asyncio.to_thread(path.read_bytes)
+    segments, empty_pages = await asyncio.to_thread(pdf_segments, raw)
+    if not segments and model is None:
+        raise ArchiveError("pdf_has_no_text_layer")
+    if model is not None and empty_pages:
+        if len(empty_pages) > MAX_OCR_PAGES:
+            raise ArchiveError("pdf_ocr_page_limit")
+        prefix = path.with_name("ocr-page")
+        raster = prefix.with_suffix(".png")
+        for page in empty_pages:
+            await _command(
+                "pdftoppm",
+                "-f",
+                str(page),
+                "-l",
+                str(page),
+                "-scale-to",
+                "1536",
+                "-singlefile",
+                "-png",
+                str(path),
+                str(prefix),
+            )
+            text = await model.ocr(await asyncio.to_thread(raster.read_bytes))
+            await asyncio.to_thread(raster.unlink)
+            segments.extend(
+                Segment("ocr_text", chunk, model.name, page=page) for chunk in _chunks(text)
+            )
+            if len(segments) > MAX_SEGMENTS:
+                raise ArchiveError("segment_limit")
+    if not segments:
+        raise ArchiveError("pdf_has_no_readable_text")
+    return sorted(segments, key=lambda segment: segment.page or 0)
 
 
 def _input(path: Path) -> tuple[str, ...]:
@@ -260,10 +349,12 @@ async def extract(
     allow_video_audio_only: bool = False,
 ) -> list[Segment]:
     suffix = path.suffix
+    kind = FORMATS[suffix]
     if suffix == ".pdf":
-        raw = await asyncio.to_thread(path.read_bytes)
-        return await asyncio.to_thread(pdf_segments, raw)
-    if suffix in {".jpg", ".jpeg", ".png"}:
+        return await extract_pdf(path, model)
+    if kind == "document":
+        return await asyncio.to_thread(document_segments, path)
+    if kind == "image":
         raw = await asyncio.to_thread(path.read_bytes)
         if model is not None:
             segments = [Segment("visual_description", await model.describe(raw), model.name)]
@@ -278,7 +369,7 @@ async def extract(
 
     duration, has_audio, has_video = await _probe(path)
     segments = []
-    video = suffix == ".mp4"
+    video = kind == "video"
     if (video and not has_video) or (not video and not has_audio):
         raise ArchiveError("missing_media_track")
     if video and model is None and not allow_video_audio_only:
@@ -288,7 +379,7 @@ async def extract(
     if has_audio:
         if transcribe is None:
             raise ArchiveError("whisper_model_required")
-        audio = path.with_name("audio.wav") if path.suffix != ".wav" else path.with_name("mono.wav")
+        audio = path.with_name("audio.wav")
         await _audio_track(path, audio)
         segments.extend(await transcribe(audio, math.ceil(duration * 1000)))
     if video and model is not None:

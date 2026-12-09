@@ -65,8 +65,8 @@ class Archive:
             FORMATS[suffix] != "image" or not caption.strip() or len(caption) > 4000
         ):
             raise ArchiveError("invalid_caption")
-        if video_audio_only and suffix != ".mp4":
-            raise ArchiveError("video_audio_only_requires_mp4")
+        if video_audio_only and FORMATS[suffix] != "video":
+            raise ArchiveError("video_audio_only_requires_video")
         expected = self.catalog.get(replace) if replace is not None else None
         if expected and expected.kind != FORMATS[suffix]:
             raise ArchiveError("replacement_kind_mismatch")

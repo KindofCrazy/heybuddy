@@ -23,6 +23,8 @@ from personal_agent.llm.openai_provider import OpenAIProvider
 
 _SOURCE = {
     "pdf_text": "文档原文",
+    "document_text": "文档原文",
+    "ocr_text": "扫描页识别",
     "transcript": "转写",
     "visual_description": "视觉识别",
     "user_caption": "用户图注",

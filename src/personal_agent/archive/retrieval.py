@@ -20,6 +20,11 @@ MAX_RESULTS = 20
 _QUERY_PARTS = re.compile(r"[\w]+", flags=re.UNICODE)
 _FILLER = re.compile(r"请问|告诉我|帮我|搜索|查找|是什么|在哪里|有哪些|什么时候|哪一天|的")
 _CJK = re.compile(r"[\u3400-\u9fff]")
+_QUERY_WORDS = frozenset(
+    "about and are can could did does find for from has have how into locate me my "
+    "of on or please search show source tell that the this was were what when where "
+    "which who why with would you your".split()
+)
 
 
 @dataclass(frozen=True)
@@ -46,6 +51,8 @@ def _terms(query: str) -> tuple[list[str], list[str]]:
     terms: list[str] = []
     short: list[str] = []
     for part in _QUERY_PARTS.findall(_FILLER.sub(" ", query)):
+        if part in _QUERY_WORDS:
+            continue
         if len(part) >= 3:
             terms.append(part)
             if _CJK.search(part) and len(part) > 3:
@@ -135,8 +142,8 @@ def search(
                 candidates[item.id] = (100, item)
         direct_assets = {item.asset.id for _, item in candidates.values()}
         if graph:
-            # Find events explicitly named in the question or connected to its exact
-            # place/topic/date, then expand once to other sources for those events.
+            # Use explicit relations to seed events and an exact event mention to
+            # find additional evidence, even when per-file extraction omitted records.
             rows = db.execute(
                 f"""WITH events AS (
                     SELECT DISTINCT r.event_key FROM relations r
@@ -144,10 +151,14 @@ def search(
                     WHERE (length(r.event_key)>=2 AND instr(?,r.event_key)>0)
                        OR (length(r.value_key)>=2 AND instr(?,r.value_key)>0)
                     ORDER BY r.event_key LIMIT 12
-                ), eligible AS (
-                    SELECT DISTINCT e.evidence_id FROM events
+                ), linked AS (
+                    SELECT r.evidence_id FROM events
                     JOIN relations r USING(event_key)
-                    JOIN active_evidence e ON e.evidence_id=r.evidence_id
+                    UNION
+                    SELECT e.evidence_id FROM events v JOIN active_evidence e
+                    ON length(v.event_key)>=3 AND instr(lower(e.text),v.event_key)>0
+                ), eligible AS (
+                    SELECT e.evidence_id FROM linked JOIN active_evidence e USING(evidence_id)
                     WHERE 1=1 {media_filter} {date_filter}
                 ), ranked AS (
                     SELECT e.*, ROW_NUMBER() OVER (PARTITION BY e.id ORDER BY e.evidence_id) AS n

@@ -5,6 +5,7 @@ import sqlite3
 import subprocess
 import wave
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 from PIL import Image
@@ -31,7 +32,11 @@ class FixtureProvider:
         self.requests.append(data)
         if request.images:
             assert self.images.read_image(request.images[0]).startswith(b"\xff\xd8")
-            output = {"description": "Event: Orchid Walk\nPlace: Fern Hall"}
+            schema = json.loads(request.text)["schema"]["properties"]
+            if "text" in schema:
+                output = {"text": "Event: Orchid Walk\nPlace: Fern Hall"}
+            else:
+                output = {"description": "Event: Orchid Walk\nPlace: Fern Hall"}
         elif "segments" in data:
             # One verifiable relation and one plausible-looking fabricated quote.
             output = {
@@ -200,6 +205,47 @@ async def test_failed_publication_and_invalid_input_preserve_current_evidence(ca
     assert not search(catalog, "红谷")
     assert search(catalog, "绿谷展厅")[0].evidence[0].asset == asset
     assert len(relationships(catalog, "公开讲座")) == 2
+
+
+async def test_docx_and_plain_text_enable_links_without_an_extracted_edge(catalog, tmp_path):
+    source = tmp_path / "agenda.docx"
+    with ZipFile(source, "w") as archive:
+        archive.writestr(
+            "word/document.xml",
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            "<w:body>"
+            "<w:p><w:r><w:t>Event: Glass Fair</w:t></w:r></w:p>"
+            "<w:p><w:r><w:t>Place: Meadow Annex</w:t></w:r></w:p>"
+            "</w:body></w:document>",
+        )
+    memo = tmp_path / "memo.md"
+    memo.write_text("A voice note for Glass Fair. Pick up the copper crate.", encoding="utf-8")
+    documents = Archive(catalog)
+    tagged, _ = await documents.ingest(source)
+    linked, _ = await documents.ingest(memo)
+    assert catalog.evidence(tagged.id)[0].segment.location == "文档正文"
+    assert [hit.evidence[0].asset.id for hit in search(catalog, "Meadow Annex", graph=False)] == [
+        tagged.id
+    ]
+    assert {hit.evidence[0].asset.id for hit in search(catalog, "Meadow Annex")} == {
+        tagged.id,
+        linked.id,
+    }
+    assert not search(catalog, "What was the price of the platinum necklace?")
+
+
+@pytest.mark.skipif(not shutil.which("pdftoppm"), reason="no local Poppler page renderer")
+async def test_scanned_page_is_located_and_marked_as_ocr(catalog, tmp_path, model):
+    pytest.importorskip("pypdf")
+    scan = tmp_path / "scanned.pdf"
+    Image.new("RGB", (120, 80), "green").save(scan, format="PDF")
+    with pytest.raises(ArchiveError, match="pdf_has_no_text_layer"):
+        await Archive(catalog).ingest(scan)
+    asset, _ = await Archive(catalog, model).ingest(scan)
+    evidence = catalog.evidence(asset.id)[0]
+    assert evidence.segment.source == "ocr_text"
+    assert evidence.segment.page == 1
+    assert search(catalog, "Fern Hall")[0].evidence[0].id == evidence.id
 
 
 async def test_whisper_cli_transcript_offsets_and_out_of_range_data(monkeypatch, tmp_path):
