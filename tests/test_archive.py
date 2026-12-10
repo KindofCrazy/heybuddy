@@ -24,6 +24,7 @@ class FixtureProvider:
         self.images = images
         self.requests = []
         self.bad_citation = False
+        self.supported = True
 
     async def generate(self, messages, tools, **kwargs):
         assert tools == []
@@ -57,6 +58,8 @@ class FixtureProvider:
                     },
                 ]
             }
+        elif "proposed" in data:
+            output = {"supported": self.supported}
         else:
             ids = [row["id"] for row in data["evidence"]]
             output = {
@@ -118,6 +121,65 @@ def _pdf(path, pages):
         page[name("/Contents")] = writer._add_object(stream)
     writer.write(path)
     return path
+
+
+async def test_theme_alias_backfill_and_revision_visibility(catalog, tmp_path):
+    first = tmp_path / "abstract.txt"
+    first.write_text("At the workshop we practiced linocut and discussed 油画.", encoding="utf-8")
+    archive = Archive(catalog)
+    original, _ = await archive.ingest(first)
+    assert [hit.evidence[0].asset for hit in search(catalog, topic="美术")] == [original]
+    with catalog.connect() as db:
+        db.execute("DROP TABLE evidence_topics")
+        db.execute("PRAGMA user_version=1")
+    catalog.initialize()
+    topic, quote, evidence_id = catalog.topics(original)[0]
+    assert (topic, quote) == ("visual-arts", "linocut")
+    assert catalog.evidence(original.id, evidence_id)[0].segment.text
+    with pytest.raises(ArchiveError, match="unknown_topic"):
+        search(catalog, topic="invented topic")
+
+    updated = tmp_path / "new.txt"
+    updated.write_text("A sourdough recipe with whole wheat flour.", encoding="utf-8")
+    replacement, _ = await archive.ingest(updated, replace=original.id)
+    assert not search(catalog, topic="美术")
+    assert not search(catalog, topic="cuisine", kind="image")
+    assert [hit.evidence[0].asset for hit in search(catalog, topic="cuisine")] == [replacement]
+    assert catalog.topics(original) == [(topic, quote, evidence_id)]
+
+
+async def test_list_filters_weak_matches_and_keeps_multiple_files(catalog, tmp_path):
+    archive = Archive(catalog)
+    keep = set()
+    for index, content in enumerate(
+        (
+            "You will find the cobalt ink in the drawer.",
+            "We bought extra cobalt ink.",
+            "The cobalt canister is for cleaning the shelves.",
+            "Wait at the reception desk.",
+        )
+    ):
+        file = tmp_path / f"note-{index}.txt"
+        file.write_text(content, encoding="utf-8")
+        asset, _ = await archive.ingest(file)
+        if index < 2:
+            keep.add(asset.id)
+    assert {hit.evidence[0].asset.id for hit in search(catalog, "cobalt ink")} == keep
+    assert not search(catalog, "Where at was the bracelet auction?")
+
+
+async def test_independent_answer_check_can_reject_in_context_citation(catalog, tmp_path, model):
+    plan = tmp_path / "schedule.txt"
+    plan.write_text(
+        "Orchid Walk is planned at Fern Hall. No attendance recorded.", encoding="utf-8"
+    )
+    archive = Archive(catalog, model)
+    await archive.ingest(plan)
+    model.provider.supported = False
+    result, evidence = await archive.ask("Did I attend Orchid Walk?")
+    assert evidence
+    assert not result.statements
+    assert len(model.provider.requests[-1]["proposed"]) == 1
 
 
 async def test_real_pdf_and_image_to_source_linked_answer(catalog, tmp_path, model):

@@ -20,3 +20,14 @@ uv run --locked --extra archive python evals/archive/course_formats.py --live --
 `--stage raw-v2` 在保留 `raw-v1` 结果时复用前 12 份资料的实际提取内容，并从后 4 份原件重新提取。两个阶段使用相同清单哈希、问题和相关文件定义。答案词面检查和引用检查独立报告，报告生成前应核对四道题上的各条陈述。
 
 扫描 PDF 测试额外需要 PATH 中的 Poppler `pdftoppm`。[课堂演示](course_demo.md)使用评测后的可丢弃资料库副本。
+
+## 主题与拒答独立验收
+
+[独立验收结果](COURSE_HOLDOUT_RESULTS.md)使用新的 12 份原始资料，并在运行前冻结文件哈希、14 道检索题和 8 道问答题。生成前请准备同样的 Windows 语音、FFmpeg、whisper.cpp 和本地 Base.en 权重。真实评测仍显式使用 `--live`，并在新目录保存独立账本。
+
+```powershell
+uv run --locked --extra archive python evals/archive/course_holdout.py freeze .heybuddy/course-v3/frozen-final
+uv run --locked --extra archive python evals/archive/course_holdout.py evaluate .heybuddy/course-v3/frozen-final --run .heybuddy/course-v3/delivery-run --config-dir . --whisper-model <权重文件> --live
+```
+
+完整结果写入实验目录内的 `report.json`。相关文件和答案标注用于评分。缺证题通过需要实际检索到片段、真实调用且返回零陈述，接口失败计错。

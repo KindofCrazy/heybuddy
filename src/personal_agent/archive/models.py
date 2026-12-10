@@ -136,3 +136,7 @@ class Statement(Model):
 
 class Answer(Model):
     statements: list[Statement] = Field(max_length=8)
+
+
+class AnswerCheck(Model):
+    supported: bool

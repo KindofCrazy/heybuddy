@@ -104,7 +104,7 @@ class Archive:
     async def ask(self, query: str) -> tuple[Answer, list[Evidence]]:
         if self.model is None:
             raise ArchiveError("ask_requires_provider")
-        hits = search(self.catalog, query, limit=4)
+        hits = search(self.catalog, query, limit=4, context=True)
         # Preserve source diversity before adding a second passage from a file.
         evidence = [
             hit.evidence[index] for index in range(2) for hit in hits if len(hit.evidence) > index

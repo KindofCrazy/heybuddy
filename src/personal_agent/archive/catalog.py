@@ -18,10 +18,17 @@ from personal_agent.archive.models import (
     Segment,
     key,
 )
+from personal_agent.archive.topics import tags_in
 from personal_agent.memory.privacy import require_private_directory
 
 MAX_ASSETS = 1000
-_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 2
+_TOPIC_SCHEMA = (
+    """CREATE TABLE evidence_topics(
+        evidence_id INTEGER NOT NULL REFERENCES segments(id),
+        topic TEXT NOT NULL, quote TEXT NOT NULL, PRIMARY KEY(evidence_id,topic))""",
+    "CREATE INDEX evidence_by_topic ON evidence_topics(topic,evidence_id)",
+)
 _SCHEMA = (
     "CREATE TABLE assets(id TEXT PRIMARY KEY, active_revision INTEGER NOT NULL)",
     """CREATE TABLE revisions(
@@ -92,8 +99,20 @@ class Catalog:
             db.execute("BEGIN IMMEDIATE")
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version == 0 and not db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
-                for statement in _SCHEMA:
+                for statement in (*_SCHEMA, *_TOPIC_SCHEMA):
                     db.execute(statement)
+                db.execute(f"PRAGMA user_version={_SCHEMA_VERSION}")
+            elif version == 1:
+                for statement in _TOPIC_SCHEMA:
+                    db.execute(statement)
+                db.executemany(
+                    "INSERT INTO evidence_topics VALUES(?,?,?)",
+                    (
+                        (row["id"], topic, quote)
+                        for row in db.execute("SELECT id,text FROM segments")
+                        for topic, quote in tags_in(row["text"])
+                    ),
+                )
                 db.execute(f"PRAGMA user_version={_SCHEMA_VERSION}")
             elif version != _SCHEMA_VERSION:
                 raise ArchiveError("unsupported_archive_schema")
@@ -153,6 +172,18 @@ class Catalog:
         if path.is_symlink() or path.is_junction():
             raise ArchiveError("invalid_asset_reference")
         return path
+
+    def topics(self, asset: Asset) -> list[tuple[str, str, int]]:
+        with self.connect() as db:
+            return [
+                (r["topic"], r["quote"], r["id"])
+                for r in db.execute(
+                    "SELECT t.topic,t.quote,s.id FROM evidence_topics t JOIN segments s "
+                    "ON s.id=t.evidence_id WHERE s.asset_id=? AND s.revision=? "
+                    "ORDER BY t.topic,s.id",
+                    (asset.id, asset.revision),
+                )
+            ]
 
     def publish(
         self,
@@ -237,6 +268,10 @@ class Catalog:
                 db.execute(
                     "INSERT INTO segment_fts(rowid,text,terms) VALUES(?,?,?)",
                     (row[0], segment.text, terms),
+                )
+                db.executemany(
+                    "INSERT INTO evidence_topics VALUES(?,?,?)",
+                    ((row[0], topic, quote) for topic, quote in tags_in(segment.text)),
                 )
             db.executemany(
                 "INSERT INTO relations VALUES(?,?,?,?,?,?,?)",

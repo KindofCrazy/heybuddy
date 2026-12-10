@@ -17,6 +17,7 @@ from personal_agent.archive.extract import whisper_transcriber
 from personal_agent.archive.models import ArchiveError, Evidence
 from personal_agent.archive.retrieval import relationships, search, timeline
 from personal_agent.archive.service import Archive
+from personal_agent.archive.topics import TOPICS
 from personal_agent.config import default_memory_root, load_settings
 from personal_agent.core.memory import CoreMemoryError
 from personal_agent.llm.openai_provider import OpenAIProvider
@@ -90,7 +91,8 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("--video-audio-only", action="store_true")
         command.add_argument("--use-provider", action="store_true", help="允许发送资料给配置的模型")
     lookup = commands.add_parser("search", help="按文件检索资料")
-    lookup.add_argument("query")
+    lookup.add_argument("query", nargs="?")
+    lookup.add_argument("--topic", help="按主题标签或其别名检索，例如 美术、烹饪")
     lookup.add_argument("--kind", choices=("document", "image", "audio", "video"))
     lookup.add_argument("--date")
     lookup.add_argument("--limit", type=int, default=5)
@@ -138,6 +140,7 @@ async def _run(args: argparse.Namespace) -> None:
             day=args.date,
             limit=args.limit,
             graph=not args.no_graph,
+            topic=args.topic,
         )
         if not hits:
             print("没有检索到相关资料。")
@@ -155,8 +158,12 @@ async def _run(args: argparse.Namespace) -> None:
         print(f"原件 {_safe(str(original))}")
         if asset.captured_at:
             print(f"拍摄时间（EXIF）{asset.captured_at}")
+        tags = catalog.topics(asset)
         for item in catalog.evidence(asset.id, args.evidence, asset.revision):
             print(f"\n{_source(item)}\n{_safe(item.segment.text)}")
+            for topic, quote, evidence_id in tags:
+                if evidence_id == item.id:
+                    print(f"  主题 · {TOPICS[topic][0]} ← {_safe(quote)}")
     elif command == "ask":
         async with _model(args.use_provider) as model:
             answer, evidence = await Archive(catalog, model).ask(args.query)
