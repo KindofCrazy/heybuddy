@@ -111,20 +111,36 @@ _NAME_TO_TOPIC = {
     for topic, (label, aliases, _) in TOPICS.items()
     for name in (topic, label, *aliases)
 }
-_PATTERNS = {
-    topic: re.compile(
+
+
+def _phrase_pattern(phrases: tuple[str, ...]) -> re.Pattern[str]:
+    return re.compile(
         "|".join(
-            "(?<![a-z0-9])" + re.escape(cue) + "(?![a-z0-9])" if cue.isascii() else re.escape(cue)
-            for cue in sorted(cues, key=len, reverse=True)
+            "(?<![a-z0-9])" + re.escape(phrase) + "(?![a-z0-9])"
+            if phrase.isascii()
+            else re.escape(phrase)
+            for phrase in sorted(phrases, key=len, reverse=True)
         ),
         re.IGNORECASE,
     )
-    for topic, (_, _, cues) in TOPICS.items()
+
+
+_PATTERNS = {topic: _phrase_pattern(cues) for topic, (_, _, cues) in TOPICS.items()}
+_QUESTION_PATTERNS = {
+    topic: _phrase_pattern(tuple(map(key, (topic, label, *aliases))))
+    for topic, (label, aliases, _) in TOPICS.items()
 }
 
 
 def resolve_topic(value: str) -> str | None:
     return _NAME_TO_TOPIC.get(key(value))
+
+
+def topic_in_question(question: str) -> str | None:
+    """Use a known topic only when the question has one unambiguous theme."""
+    normalized = key(question)
+    matches = [topic for topic, pattern in _QUESTION_PATTERNS.items() if pattern.search(normalized)]
+    return matches[0] if len(matches) == 1 else None
 
 
 def tags_in(text: str) -> list[tuple[str, str]]:

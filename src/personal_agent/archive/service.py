@@ -18,6 +18,7 @@ from personal_agent.archive.models import (
     Evidence,
 )
 from personal_agent.archive.retrieval import search
+from personal_agent.archive.topics import topic_in_question
 
 
 def _snapshot(source: Path, target: Path) -> str:
@@ -105,6 +106,8 @@ class Archive:
         if self.model is None:
             raise ArchiveError("ask_requires_provider")
         hits = search(self.catalog, query, limit=4, context=True)
+        if not hits and (topic := topic_in_question(query)):
+            hits = search(self.catalog, topic=topic, limit=4)
         # Preserve source diversity before adding a second passage from a file.
         evidence = [
             hit.evidence[index] for index in range(2) for hit in hits if len(hit.evidence) > index

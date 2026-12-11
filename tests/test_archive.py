@@ -182,6 +182,31 @@ async def test_independent_answer_check_can_reject_in_context_citation(catalog, 
     assert len(model.provider.requests[-1]["proposed"]) == 1
 
 
+async def test_archive_ask_uses_topic_for_cross_language_questions(catalog, tmp_path, model):
+    archive = Archive(catalog)
+    cinema = tmp_path / "agenda.txt"
+    cinema.write_text("Harbor Film Night is a silent film screening.", encoding="utf-8")
+    reading = tmp_path / "memo.txt"
+    reading.write_text("The reading group meets at the library.", encoding="utf-8")
+    asset, _ = await archive.ingest(cinema)
+    await archive.ingest(reading)
+
+    question = "我的电影安排怎么样"
+    assert not search(catalog, question)
+    model_archive = Archive(catalog, model)
+    answer, offered = await model_archive.ask(question)
+    assert {item.asset.id for item in offered} == {asset.id}
+    assert answer.statements[0].evidence_ids == [offered[0].id]
+    assert model.provider.requests[0]["question"] == question
+    before = len(model.provider.requests)
+
+    for unsupported in ("电影和阅读有哪些安排", "Where is the cart kept?"):
+        answer, offered = await model_archive.ask(unsupported)
+        assert not offered
+        assert not answer.statements
+    assert len(model.provider.requests) == before
+
+
 async def test_real_pdf_and_image_to_source_linked_answer(catalog, tmp_path, model):
     pdf = _pdf(
         tmp_path / "itinerary.pdf",
