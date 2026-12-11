@@ -46,6 +46,7 @@
 | --- | --- |
 | [memory](modules/memory.md) | Markdown Core/Deferred 与写入 |
 | [recall](modules/recall.md) | 原始聊天证据 |
+| [archive](modules/archive.md) | 多模态资料原件、证据检索、图谱和时间线 |
 | [retrieval](modules/retrieval.md) | Working Context 与可选 Preflight |
 | [reflection](modules/reflection.md) | 证据、计划、人工审批 |
 | [learning](modules/learning.md) | Host 自动学习与回执核对 |
